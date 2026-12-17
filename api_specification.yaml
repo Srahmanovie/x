@@ -1,0 +1,4547 @@
+openapi: 3.0.3
+info:
+  title: Bangladesh Bank Cybersecurity Compliance Platform API
+  version: 1.0.0
+  description: |
+    RESTful API for the Bangladesh Bank Cybersecurity Compliance & Assessment Platform.
+    Supports CSF 2026 and ICT v4 framework assessments, risk management, incident response,
+    vendor risk, asset management, and regulatory reporting.
+
+    **Authentication**: Bearer token (JWT) via OAuth2/OIDC
+    **Rate Limiting**: 1000 req/min per API key, 100 req/min per user
+    **Pagination**: Cursor-based (default 50, max 200)
+  contact:
+    name: Platform Team
+    email: platform@bb-cyber.gov.bd
+  license:
+    name: Proprietary - Bangladesh Bank
+    url: https://www.bb.org.bd
+servers:
+  - url: https://api.bb-cyber.gov.bd/v1
+    description: Production
+  - url: https://staging-api.bb-cyber.gov.bd/v1
+    description: Staging
+  - url: http://localhost:8000/v1
+    description: Development
+
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
+
+tags:
+  - name: Frameworks
+    description: Framework structure and metadata
+  - name: Assessments
+    description: Self-assessment and compliance tracking
+  - name: Assets
+    description: ICT asset inventory and management
+  - name: Risks
+    description: Risk register, appetite, KRIs, and treatments
+  - name: Incidents
+    description: Incident response and CIRT management
+  - name: Vendors
+    description: Third-party/vendor risk management
+  - name: Compliance
+    description: Control testing and non-compliance tracking
+  - name: Audits
+    description: Internal and external audit management
+  - name: Reports
+    description: Report generation and dashboards
+  - name: Workflows
+    description: Task and workflow management
+  - name: Documents
+    description: Policy and evidence document management
+  - name: Training
+    description: Security awareness and training records
+  - name: Users
+    description: User and role management
+  - name: System
+    description: System settings and health
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  parameters:
+    EntityIdHeader:
+      name: X-Entity-ID
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Entity context for multi-tenant isolation
+    PageCursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+      description: Pagination cursor
+    PageLimit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+      description: Page size
+    SortBy:
+      name: sort
+      in: query
+      schema:
+        type: string
+      description: Sort field (prefix with - for descending)
+    Filter:
+      name: filter
+      in: query
+      schema:
+        type: string
+      description: Filter expression (e.g., status:eq:ACTIVE,severity:in:CRITICAL,HIGH)
+
+  schemas:
+    # ========================================================================
+    # COMMON SCHEMAS
+    # ========================================================================
+    UUID:
+      type: string
+      format: uuid
+    DateTime:
+      type: string
+      format: date-time
+    Date:
+      type: string
+      format: date
+    PaginatedResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: {}
+        pagination:
+          $ref: '#/components/schemas/Pagination'
+    Pagination:
+      type: object
+      properties:
+        next_cursor:
+          type: string
+          nullable: true
+        prev_cursor:
+          type: string
+          nullable: true
+        has_more:
+          type: boolean
+        total_count:
+          type: integer
+          nullable: true
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+            request_id:
+              type: string
+              format: uuid
+          required: [code, message]
+      required: [error]
+    SuccessResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          default: true
+        data:
+          type: object
+        meta:
+          type: object
+      required: [success]
+
+    # ========================================================================
+    # FRAMEWORK SCHEMAS
+    # ========================================================================
+    Framework:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+          enum: [CSF_2026, ICT_V4, NIST_CSF, ISO_27001, PCI_DSS]
+        name:
+          type: string
+        version:
+          type: string
+        regulator:
+          type: string
+        effective_date:
+          $ref: '#/components/schemas/Date'
+        expiry_date:
+          $ref: '#/components/schemas/Date'
+          nullable: true
+        status:
+          type: string
+        metadata:
+          type: object
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    Function:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        framework_id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        display_order:
+          type: integer
+
+    Category:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        function_id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        display_order:
+          type: integer
+
+    Subcategory:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        category_id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+        statement:
+          type: string
+        informative_references:
+          type: array
+          items:
+            type: object
+        maturity_criteria:
+          type: object
+        display_order:
+          type: integer
+        is_mandatory:
+          type: boolean
+        weight:
+          type: number
+          format: decimal
+
+    FrameworkTree:
+      type: object
+      properties:
+        framework:
+          $ref: '#/components/schemas/Framework'
+        functions:
+          type: array
+          items:
+            type: object
+            properties:
+              function:
+                $ref: '#/components/schemas/Function'
+              categories:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    category:
+                      $ref: '#/components/schemas/Category'
+                    subcategories:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/Subcategory'
+
+    Control:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        source_framework:
+          type: string
+        source_chapter:
+          type: string
+        source_section:
+          type: string
+        control_id:
+          type: string
+        statement:
+          type: string
+        description:
+          type: string
+        criticality:
+          type: string
+        control_type:
+          type: string
+        testing_frequency:
+          type: string
+        evidence_requirements:
+          type: array
+          items:
+            type: string
+        mapping_refs:
+          type: array
+          items:
+            type: object
+        is_active:
+          type: boolean
+
+    # ========================================================================
+    # ASSESSMENT SCHEMAS
+    # ========================================================================
+    Assessment:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        framework_id:
+          $ref: '#/components/schemas/UUID'
+        type:
+          type: string
+          enum: [SELF_ASSESSMENT, THIRD_PARTY, REGULATORY, INTERNAL_AUDIT, CONTINUOUS]
+        status:
+          type: string
+          enum: [DRAFT, IN_PROGRESS, UNDER_REVIEW, APPROVED, PUBLISHED, ARCHIVED]
+        period_start:
+          $ref: '#/components/schemas/Date'
+        period_end:
+          $ref: '#/components/schemas/Date'
+        assessor_id:
+          $ref: '#/components/schemas/UUID'
+          nullable: true
+        reviewer_id:
+          $ref: '#/components/schemas/UUID'
+          nullable: true
+        approver_id:
+          $ref: '#/components/schemas/UUID'
+          nullable: true
+        submitted_at:
+          $ref: '#/components/schemas/DateTime'
+          nullable: true
+        reviewed_at:
+          $ref: '#/components/schemas/DateTime'
+          nullable: true
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+          nullable: true
+        published_at:
+          $ref: '#/components/schemas/DateTime'
+          nullable: true
+        overall_score:
+          type: number
+          format: decimal
+          nullable: true
+        maturity_level:
+          type: string
+          nullable: true
+        metadata:
+          type: object
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    AssessmentCreate:
+      type: object
+      required: [framework_id, type, period_start, period_end]
+      properties:
+        framework_id:
+          $ref: '#/components/schemas/UUID'
+        type:
+          type: string
+          enum: [SELF_ASSESSMENT, THIRD_PARTY, REGULATORY, INTERNAL_AUDIT, CONTINUOUS]
+        period_start:
+          $ref: '#/components/schemas/Date'
+        period_end:
+          $ref: '#/components/schemas/Date'
+        assessor_id:
+          $ref: '#/components/schemas/UUID'
+        metadata:
+          type: object
+
+    AssessmentResponse:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        assessment_id:
+          $ref: '#/components/schemas/UUID'
+        subcategory_id:
+          $ref: '#/components/schemas/UUID'
+        current_tier:
+          type: string
+          enum: [TIER_1_PARTIAL, TIER_2_RISK_INFORMED, TIER_3_REPEATABLE, TIER_4_ADAPTIVE]
+        target_tier:
+          type: string
+          enum: [TIER_1_PARTIAL, TIER_2_RISK_INFORMED, TIER_3_REPEATABLE, TIER_4_ADAPTIVE]
+        previous_tier:
+          type: string
+          enum: [TIER_1_PARTIAL, TIER_2_RISK_INFORMED, TIER_3_REPEATABLE, TIER_4_ADAPTIVE]
+        evidence_references:
+          type: array
+          items:
+            type: string
+        notes:
+          type: string
+        assessed_by:
+          $ref: '#/components/schemas/UUID'
+        reviewed_by:
+          $ref: '#/components/schemas/UUID'
+        assessed_at:
+          $ref: '#/components/schemas/DateTime'
+        reviewed_at:
+          $ref: '#/components/schemas/DateTime'
+        is_applicable:
+          type: boolean
+        justification:
+          type: string
+
+    AssessmentResponseBulk:
+      type: object
+      required: [responses]
+      properties:
+        responses:
+          type: array
+          items:
+            type: object
+            required: [subcategory_id, current_tier]
+            properties:
+              subcategory_id:
+                $ref: '#/components/schemas/UUID'
+              current_tier:
+                type: string
+                enum: [TIER_1_PARTIAL, TIER_2_RISK_INFORMED, TIER_3_REPEATABLE, TIER_4_ADAPTIVE]
+              target_tier:
+                type: string
+                enum: [TIER_1_PARTIAL, TIER_2_RISK_INFORMED, TIER_3_REPEATABLE, TIER_4_ADAPTIVE]
+              evidence_references:
+                type: array
+                items:
+                  type: string
+              notes:
+                type: string
+              is_applicable:
+                type: boolean
+              justification:
+                type: string
+
+    Gap:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        assessment_id:
+          $ref: '#/components/schemas/UUID'
+        subcategory_id:
+          $ref: '#/components/schemas/UUID'
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, INFORMATIONAL]
+        title:
+          type: string
+        description:
+          type: string
+        root_cause:
+          type: string
+        remediation_plan:
+          type: string
+        remediation_owner_id:
+          $ref: '#/components/schemas/UUID'
+        remediation_due_date:
+          $ref: '#/components/schemas/Date'
+        status:
+          type: string
+          enum: [OPEN, IN_PROGRESS, PENDING_VERIFICATION, CLOSED, ACCEPTED_RISK, DISPENSATION_REQUESTED, DISPENSATION_APPROVED, DISPENSATION_REJECTED]
+        estimated_effort_hours:
+          type: integer
+        actual_effort_hours:
+          type: integer
+        cost_estimate:
+          type: number
+          format: decimal
+        risk_if_not_remediated:
+          type: string
+        compensating_controls:
+          type: string
+        dispensation_requested:
+          type: boolean
+        dispensation_requested_at:
+          $ref: '#/components/schemas/DateTime'
+        dispensation_approved:
+          type: boolean
+        dispensation_expiry_date:
+          $ref: '#/components/schemas/Date'
+        closed_at:
+          $ref: '#/components/schemas/DateTime'
+        closure_evidence:
+          type: array
+          items:
+            type: string
+
+    MaturityTrend:
+      type: object
+      properties:
+        period:
+          $ref: '#/components/schemas/Date'
+        function_scores:
+          type: object
+          additionalProperties:
+            type: number
+            format: decimal
+        category_scores:
+          type: object
+          additionalProperties:
+            type: number
+            format: decimal
+        overall_score:
+          type: number
+          format: decimal
+
+    # ========================================================================
+    # ASSET SCHEMAS
+    # ========================================================================
+    Asset:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        asset_tag:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [HARDWARE, SOFTWARE, DATA, FACILITY, PERSONNEL, SERVICE, NETWORK, CLOUD_RESOURCE]
+        sub_type:
+          type: string
+        classification:
+          type: string
+          enum: [PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, TOP_SECRET]
+        criticality:
+          type: string
+          enum: [MISSION_CRITICAL, HIGH, MEDIUM, LOW, NON_ESSENTIAL]
+        status:
+          type: string
+          enum: [PLANNED, PROCURED, DEPLOYED, ACTIVE, MAINTENANCE, DECOMMISSIONED, DISPOSED]
+        location:
+          type: string
+        rack_location:
+          type: string
+        datacenter:
+          type: string
+        cloud_provider:
+          type: string
+        cloud_region:
+          type: string
+        cloud_account_id:
+          type: string
+        cloud_resource_id:
+          type: string
+        owner_id:
+          $ref: '#/components/schemas/UUID'
+        custodian_id:
+          $ref: '#/components/schemas/UUID'
+        business_owner_id:
+          $ref: '#/components/schemas/UUID'
+        technical_contact_id:
+          $ref: '#/components/schemas/UUID'
+        vendor_id:
+          $ref: '#/components/schemas/UUID'
+        model:
+          type: string
+        serial_number:
+          type: string
+        mac_address:
+          type: string
+        ip_address:
+          type: string
+        hostname:
+          type: string
+        operating_system:
+          type: string
+        os_version:
+          type: string
+        purchase_date:
+          $ref: '#/components/schemas/Date'
+        warranty_expiry:
+          $ref: '#/components/schemas/Date'
+        eol_date:
+          $ref: '#/components/schemas/Date'
+        eos_date:
+          $ref: '#/components/schemas/Date'
+        depreciation_value:
+          type: number
+          format: decimal
+        current_value:
+          type: number
+          format: decimal
+        business_impact:
+          type: string
+        recovery_time_objective:
+          type: string
+        recovery_point_objective:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        custom_fields:
+          type: object
+        discovered_by:
+          type: string
+        last_scanned_at:
+          $ref: '#/components/schemas/DateTime'
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    AssetCreate:
+      type: object
+      required: [asset_tag, name, type, classification, criticality]
+      properties:
+        asset_tag:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum: [HARDWARE, SOFTWARE, DATA, FACILITY, PERSONNEL, SERVICE, NETWORK, CLOUD_RESOURCE]
+        sub_type:
+          type: string
+        classification:
+          type: string
+          enum: [PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, TOP_SECRET]
+        criticality:
+          type: string
+          enum: [MISSION_CRITICAL, HIGH, MEDIUM, LOW, NON_ESSENTIAL]
+        status:
+          type: string
+          enum: [PLANNED, PROCURED, DEPLOYED, ACTIVE, MAINTENANCE, DECOMMISSIONED, DISPOSED]
+          default: PLANNED
+        location:
+          type: string
+        rack_location:
+          type: string
+        datacenter:
+          type: string
+        cloud_provider:
+          type: string
+        cloud_region:
+          type: string
+        cloud_account_id:
+          type: string
+        cloud_resource_id:
+          type: string
+        owner_id:
+          $ref: '#/components/schemas/UUID'
+        custodian_id:
+          $ref: '#/components/schemas/UUID'
+        business_owner_id:
+          $ref: '#/components/schemas/UUID'
+        technical_contact_id:
+          $ref: '#/components/schemas/UUID'
+        vendor_id:
+          $ref: '#/components/schemas/UUID'
+        model:
+          type: string
+        serial_number:
+          type: string
+        mac_address:
+          type: string
+        ip_address:
+          type: string
+        hostname:
+          type: string
+        operating_system:
+          type: string
+        os_version:
+          type: string
+        purchase_date:
+          $ref: '#/components/schemas/Date'
+        warranty_expiry:
+          $ref: '#/components/schemas/Date'
+        eol_date:
+          $ref: '#/components/schemas/Date'
+        eos_date:
+          $ref: '#/components/schemas/Date'
+        business_impact:
+          type: string
+        recovery_time_objective:
+          type: string
+        recovery_point_objective:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        custom_fields:
+          type: object
+
+    AssetDependency:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        source_asset_id:
+          $ref: '#/components/schemas/UUID'
+        target_asset_id:
+          $ref: '#/components/schemas/UUID'
+        dependency_type:
+          type: string
+          enum: [DEPENDS_ON, HOSTS, CONNECTS_TO, CONTAINS, BACKS_UP, REPLICATES_TO, MONITORS]
+        description:
+          type: string
+        is_critical:
+          type: boolean
+
+    AssetDashboardSummary:
+      type: object
+      properties:
+        total_assets:
+          type: integer
+        by_type:
+          type: object
+          additionalProperties:
+            type: integer
+        by_classification:
+          type: object
+          additionalProperties:
+            type: integer
+        by_criticality:
+          type: object
+          additionalProperties:
+            type: integer
+        by_status:
+          type: object
+          additionalProperties:
+            type: integer
+        approaching_eol:
+          type: integer
+        approaching_eos:
+          type: integer
+        unlicensed_software:
+          type: integer
+        criticality_heatmap:
+          type: array
+          items:
+            type: object
+            properties:
+              asset_id:
+                $ref: '#/components/schemas/UUID'
+              name:
+                type: string
+              criticality:
+                type: string
+              risk_count:
+                type: integer
+              incident_count:
+                type: integer
+
+    # ========================================================================
+    # RISK SCHEMAS
+    # ========================================================================
+    RiskAppetite:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        version:
+          type: integer
+        statement:
+          type: string
+        financial_threshold:
+          type: number
+          format: decimal
+        reputation_threshold:
+          type: string
+        operational_threshold:
+          type: string
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          $ref: '#/components/schemas/Date'
+        is_active:
+          type: boolean
+
+    RiskToleranceMatrix:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        risk_appetite_id:
+          $ref: '#/components/schemas/UUID'
+        impact_level:
+          type: string
+        likelihood_level:
+          type: string
+        risk_rating:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, NEGLIGIBLE]
+        action_required:
+          type: string
+        escalation_required:
+          type: boolean
+
+    Risk:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        asset_id:
+          $ref: '#/components/schemas/UUID'
+        risk_code:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          enum: [STRATEGIC, OPERATIONAL, COMPLIANCE, FINANCIAL, REPUTATIONAL, TECHNOLOGICAL, THIRD_PARTY]
+        sub_category:
+          type: string
+        threat_source:
+          type: string
+        threat_actor:
+          type: string
+        attack_vector:
+          type: string
+        vulnerability:
+          type: string
+        cve_ids:
+          type: array
+          items:
+            type: string
+        mitre_attack_ids:
+          type: array
+          items:
+            type: string
+        inherent_impact:
+          type: string
+        inherent_likelihood:
+          type: string
+        inherent_rating:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, NEGLIGIBLE]
+        residual_impact:
+          type: string
+        residual_likelihood:
+          type: string
+        residual_rating:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, NEGLIGIBLE]
+        target_rating:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, NEGLIGIBLE]
+        status:
+          type: string
+          enum: [IDENTIFIED, ASSESSED, TREATMENT_PLANNED, TREATMENT_IN_PROGRESS, MONITORING, CLOSED, ACCEPTED]
+        owner_id:
+          $ref: '#/components/schemas/UUID'
+        treatment_strategy:
+          type: string
+          enum: [AVOID, MITIGATE, TRANSFER, ACCEPT]
+        treatment_description:
+          type: string
+        risk_appetite_aligned:
+          type: boolean
+        identified_at:
+          $ref: '#/components/schemas/DateTime'
+        assessed_at:
+          $ref: '#/components/schemas/DateTime'
+        last_reviewed_at:
+          $ref: '#/components/schemas/DateTime'
+        next_review_due:
+          $ref: '#/components/schemas/Date'
+        closed_at:
+          $ref: '#/components/schemas/DateTime'
+        closure_reason:
+          type: string
+
+    RiskCreate:
+      type: object
+      required: [title, category, threat_source, vulnerability, inherent_impact, inherent_likelihood, owner_id]
+      properties:
+        asset_id:
+          $ref: '#/components/schemas/UUID'
+        title:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+          enum: [STRATEGIC, OPERATIONAL, COMPLIANCE, FINANCIAL, REPUTATIONAL, TECHNOLOGICAL, THIRD_PARTY]
+        sub_category:
+          type: string
+        threat_source:
+          type: string
+        threat_actor:
+          type: string
+        attack_vector:
+          type: string
+        vulnerability:
+          type: string
+        cve_ids:
+          type: array
+          items:
+            type: string
+        mitre_attack_ids:
+          type: array
+          items:
+            type: string
+        inherent_impact:
+          type: string
+        inherent_likelihood:
+          type: string
+        residual_impact:
+          type: string
+        residual_likelihood:
+          type: string
+        target_rating:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, NEGLIGIBLE]
+        owner_id:
+          $ref: '#/components/schemas/UUID'
+        treatment_strategy:
+          type: string
+          enum: [AVOID, MITIGATE, TRANSFER, ACCEPT]
+        treatment_description:
+          type: string
+
+    RiskTreatment:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        risk_id:
+          $ref: '#/components/schemas/UUID'
+        action:
+          type: string
+        description:
+          type: string
+        owner_id:
+          $ref: '#/components/schemas/UUID'
+        due_date:
+          $ref: '#/components/schemas/Date'
+        start_date:
+          $ref: '#/components/schemas/Date'
+        completed_date:
+          $ref: '#/components/schemas/Date'
+        status:
+          type: string
+        evidence_references:
+          type: array
+          items:
+            type: string
+        effectiveness_rating:
+          type: string
+        cost_estimate:
+          type: number
+          format: decimal
+        actual_cost:
+          type: number
+          format: decimal
+        residual_risk_after:
+          type: string
+
+    KRI:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        risk_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        description:
+          type: string
+        metric_type:
+          type: string
+        measurement_method:
+          type: string
+        threshold_green:
+          type: number
+          format: decimal
+        threshold_yellow:
+          type: number
+          format: decimal
+        threshold_red:
+          type: number
+          format: decimal
+        current_value:
+          type: number
+          format: decimal
+        previous_value:
+          type: number
+          format: decimal
+        trend:
+          type: string
+        unit:
+          type: string
+        frequency:
+          type: string
+        last_measured_at:
+          $ref: '#/components/schemas/DateTime'
+        next_measurement_due:
+          $ref: '#/components/schemas/DateTime'
+        data_source:
+          type: string
+        status:
+          type: string
+          enum: [GREEN, YELLOW, RED, UNKNOWN]
+        owner_id:
+          $ref: '#/components/schemas/UUID'
+        is_active:
+          type: boolean
+
+    RiskHeatmap:
+      type: object
+      properties:
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        inherent:
+          type: string
+        residual:
+          type: string
+        count:
+          type: integer
+
+    RiskScenario:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        title:
+          type: string
+        description:
+          type: string
+        threat_actor:
+          type: string
+        attack_vector:
+          type: string
+        mitre_attack_techniques:
+          type: array
+          items:
+            type: string
+        assets_affected:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+        impact_description:
+          type: string
+        likelihood_rating:
+          type: string
+        impact_rating:
+          type: string
+        risk_rating:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, NEGLIGIBLE]
+        existing_controls:
+          type: array
+          items:
+            type: string
+        control_gaps:
+          type: array
+          items:
+            type: string
+        recommended_actions:
+          type: array
+          items:
+            type: string
+        is_active:
+          type: boolean
+
+    # ========================================================================
+    # INCIDENT SCHEMAS
+    # ========================================================================
+    CIRTMember:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        role:
+          type: string
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        is_primary:
+          type: boolean
+        contact_priority:
+          type: integer
+        phone_primary:
+          type: string
+        phone_secondary:
+          type: string
+        email_primary:
+          type: string
+        email_secondary:
+          type: string
+        is_active:
+          type: boolean
+
+    IncidentPlaybook:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        name:
+          type: string
+        description:
+          type: string
+        trigger_conditions:
+          type: object
+        applicable_severities:
+          type: array
+          items:
+            type: string
+            enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        attack_types:
+          type: array
+          items:
+            type: string
+        steps:
+          type: object
+        version:
+          type: integer
+        owner_id:
+          $ref: '#/components/schemas/UUID'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        effective_from:
+          $ref: '#/components/schemas/Date'
+        effective_to:
+          $ref: '#/components/schemas/Date'
+        is_active:
+          type: boolean
+        last_tested_at:
+          $ref: '#/components/schemas/DateTime'
+        next_test_due:
+          $ref: '#/components/schemas/Date'
+
+    Incident:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        incident_number:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        status:
+          type: string
+          enum: [NEW, TRIAGED, INVESTIGATING, CONTAINED, ERADICATED, RECOVERING, RESOLVED, CLOSED, FALSE_POSITIVE]
+        source:
+          type: string
+          enum: [SIEM_ALERT, EMAIL, PHONE, PORTAL, USER_REPORT, VENDOR, THREAT_INTEL, INTERNAL_AUDIT, REGULATORY, MEDIA]
+        source_reference:
+          type: string
+        detected_at:
+          $ref: '#/components/schemas/DateTime'
+        reported_at:
+          $ref: '#/components/schemas/DateTime'
+        triaged_at:
+          $ref: '#/components/schemas/DateTime'
+        contained_at:
+          $ref: '#/components/schemas/DateTime'
+        eradicated_at:
+          $ref: '#/components/schemas/DateTime'
+        recovered_at:
+          $ref: '#/components/schemas/DateTime'
+        resolved_at:
+          $ref: '#/components/schemas/DateTime'
+        closed_at:
+          $ref: '#/components/schemas/DateTime'
+        reporter_id:
+          $ref: '#/components/schemas/UUID'
+        assignee_id:
+          $ref: '#/components/schemas/UUID'
+        cirt_lead_id:
+          $ref: '#/components/schemas/UUID'
+        playbook_id:
+          $ref: '#/components/schemas/UUID'
+        sla_response_due:
+          $ref: '#/components/schemas/DateTime'
+        sla_resolution_due:
+          $ref: '#/components/schemas/DateTime'
+        sla_breached:
+          type: boolean
+        business_impact:
+          type: string
+        customer_impact:
+          type: string
+        financial_impact:
+          type: number
+          format: decimal
+        regulatory_notification_required:
+          type: boolean
+        regulatory_notified_at:
+          $ref: '#/components/schemas/DateTime'
+        media_inquiry:
+          type: boolean
+        root_cause:
+          type: string
+        lessons_learned:
+          type: string
+
+    IncidentCreate:
+      type: object
+      required: [title, severity, detected_at]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        source:
+          type: string
+          enum: [SIEM_ALERT, EMAIL, PHONE, PORTAL, USER_REPORT, VENDOR, THREAT_INTEL, INTERNAL_AUDIT, REGULATORY, MEDIA]
+        source_reference:
+          type: string
+        detected_at:
+          $ref: '#/components/schemas/DateTime'
+        reporter_id:
+          $ref: '#/components/schemas/UUID'
+
+    IncidentTimelineEvent:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        incident_id:
+          $ref: '#/components/schemas/UUID'
+        event_time:
+          $ref: '#/components/schemas/DateTime'
+        event_type:
+          type: string
+          enum: [DETECTED, TRIAGED, ASSIGNED, CONTAINMENT_STARTED, CONTAINED, ERADICATION_STARTED, ERADICATED, RECOVERY_STARTED, RECOVERED, COMMUNICATION_SENT, EVIDENCE_COLLECTED, ESCALATED, DEESCALATED, NOTE, PIR_SCHEDULED, PIR_COMPLETED, CLOSED]
+        description:
+          type: string
+        actor_id:
+          $ref: '#/components/schemas/UUID'
+        automated:
+          type: boolean
+        evidence_references:
+          type: array
+          items:
+            type: string
+        metadata:
+          type: object
+
+    IncidentCommunication:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        incident_id:
+          $ref: '#/components/schemas/UUID'
+        recipient_type:
+          type: string
+          enum: [CIML, CIMC, CIRTL, IRTM, BOARD, MANAGEMENT, STAFF, CUSTOMER, REGULATOR, LAW_ENFORCEMENT, MEDIA, VENDOR, PARTNER]
+        recipient_id:
+          $ref: '#/components/schemas/UUID'
+        recipient_name:
+          type: string
+        recipient_contact:
+          type: string
+        channel:
+          type: string
+          enum: [EMAIL, SMS, PHONE, PORTAL, TEAMS, SLACK, FAX, COURIER, IN_PERSON]
+        subject:
+          type: string
+        body:
+          type: string
+        template_id:
+          $ref: '#/components/schemas/UUID'
+        sent_by:
+          $ref: '#/components/schemas/UUID'
+        sent_at:
+          $ref: '#/components/schemas/DateTime'
+        delivery_status:
+          type: string
+        delivery_confirmed_at:
+          $ref: '#/components/schemas/DateTime'
+        is_automated:
+          type: boolean
+
+    PostIncidentReview:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        incident_id:
+          $ref: '#/components/schemas/UUID'
+        scheduled_at:
+          $ref: '#/components/schemas/DateTime'
+        conducted_at:
+          $ref: '#/components/schemas/DateTime'
+        facilitator_id:
+          $ref: '#/components/schemas/UUID'
+        attendees:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+        root_cause_analysis:
+          type: string
+        contributing_factors:
+          type: array
+          items:
+            type: string
+        what_went_well:
+          type: array
+          items:
+            type: string
+        what_went_poorly:
+          type: array
+          items:
+            type: string
+        lessons_learned:
+          type: string
+        corrective_actions:
+          type: array
+          items:
+            type: object
+        preventive_actions:
+          type: array
+          items:
+            type: object
+        control_improvements:
+          type: array
+          items:
+            type: object
+        training_needs:
+          type: array
+          items:
+            type: string
+        report_document_id:
+          $ref: '#/components/schemas/UUID'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ========================================================================
+    # VENDOR SCHEMAS
+    # ========================================================================
+    Vendor:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        vendor_code:
+          type: string
+        name:
+          type: string
+        legal_name:
+          type: string
+        tier:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        status:
+          type: string
+          enum: [PROSPECT, ONBOARDING, ACTIVE, SUSPENDED, OFFBOARDING, TERMINATED, ARCHIVED]
+        vendor_type:
+          type: string
+        industry:
+          type: string
+        website:
+          type: string
+        primary_contact_name:
+          type: string
+        primary_contact_email:
+          type: string
+        primary_contact_phone:
+          type: string
+        secondary_contact_name:
+          type: string
+        secondary_contact_email:
+          type: string
+        secondary_contact_phone:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        country:
+          type: string
+        data_access_level:
+          type: string
+        data_processing_agreement:
+          type: boolean
+        business_criticality:
+          type: string
+        contract_start_date:
+          $ref: '#/components/schemas/Date'
+        contract_end_date:
+          $ref: '#/components/schemas/Date'
+        contract_value:
+          type: number
+          format: decimal
+        currency:
+          type: string
+        auto_renewal:
+          type: boolean
+        notice_period_days:
+          type: integer
+        right_to_audit:
+          type: boolean
+        security_clauses:
+          type: object
+        certifications:
+          type: array
+          items:
+            type: string
+        insurance_coverage:
+          type: object
+        parent_vendor_id:
+          $ref: '#/components/schemas/UUID'
+        risk_score:
+          type: number
+          format: decimal
+        last_assessed_at:
+          $ref: '#/components/schemas/DateTime'
+        next_assessment_due:
+          $ref: '#/components/schemas/Date'
+
+    VendorCreate:
+      type: object
+      required: [vendor_code, name, tier]
+      properties:
+        vendor_code:
+          type: string
+        name:
+          type: string
+        legal_name:
+          type: string
+        tier:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        vendor_type:
+          type: string
+        industry:
+          type: string
+        website:
+          type: string
+        primary_contact_name:
+          type: string
+        primary_contact_email:
+          type: string
+        primary_contact_phone:
+          type: string
+        data_access_level:
+          type: string
+        business_criticality:
+          type: string
+        contract_start_date:
+          $ref: '#/components/schemas/Date'
+        contract_end_date:
+          $ref: '#/components/schemas/Date'
+        contract_value:
+          type: number
+          format: decimal
+        right_to_audit:
+          type: boolean
+
+    VendorAssessment:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        vendor_id:
+          $ref: '#/components/schemas/UUID'
+        questionnaire_id:
+          $ref: '#/components/schemas/UUID'
+        status:
+          type: string
+          enum: [NOT_STARTED, SENT, IN_PROGRESS, SUBMITTED, UNDER_REVIEW, APPROVED, REJECTED, EXPIRED]
+        assessor_id:
+          $ref: '#/components/schemas/UUID'
+        sent_at:
+          $ref: '#/components/schemas/DateTime'
+        submitted_at:
+          $ref: '#/components/schemas/DateTime'
+        reviewed_at:
+          $ref: '#/components/schemas/DateTime'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        overall_score:
+          type: number
+          format: decimal
+        risk_rating:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, NEGLIGIBLE]
+        responses:
+          type: object
+        findings:
+          type: array
+          items:
+            type: object
+        remediation_plan:
+          type: string
+        next_assessment_due:
+          $ref: '#/components/schemas/Date'
+
+    VendorSLA:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        vendor_id:
+          $ref: '#/components/schemas/UUID'
+        metric_name:
+          type: string
+        metric_category:
+          type: string
+        target_value:
+          type: number
+          format: decimal
+        target_unit:
+          type: string
+        measurement_frequency:
+          type: string
+        calculation_method:
+          type: string
+        current_value:
+          type: number
+          format: decimal
+        status:
+          type: string
+          enum: [MET, AT_RISK, BREACHED, NOT_MEASURED]
+        last_measured_at:
+          $ref: '#/components/schemas/DateTime'
+        next_measurement_due:
+          $ref: '#/components/schemas/DateTime'
+        breach_count:
+          type: integer
+
+    # ========================================================================
+    # COMPLIANCE SCHEMAS
+    # ========================================================================
+    ComplianceControl:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        framework_id:
+          $ref: '#/components/schemas/UUID'
+        control_ref:
+          type: string
+        chapter:
+          type: string
+        section:
+          type: string
+        statement:
+          type: string
+        description:
+          type: string
+        criticality:
+          type: string
+        control_type:
+          type: string
+        testing_frequency:
+          type: string
+        automation_possible:
+          type: boolean
+        evidence_requirements:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [COMPLIANT, PARTIAL, NON_COMPLIANT, NOT_APPLICABLE, NOT_ASSESSED]
+        evidence_references:
+          type: array
+          items:
+            type: string
+        last_tested_at:
+          $ref: '#/components/schemas/DateTime'
+        last_tested_by:
+          $ref: '#/components/schemas/UUID'
+        next_test_due:
+          $ref: '#/components/schemas/Date'
+        owner_id:
+          $ref: '#/components/schemas/UUID'
+        reviewer_id:
+          $ref: '#/components/schemas/UUID'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        test_results:
+          type: object
+        notes:
+          type: string
+
+    NonCompliance:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        compliance_control_id:
+          $ref: '#/components/schemas/UUID'
+        finding_reference:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        severity:
+          type: string
+          enum: [CRITICAL, MAJOR, MINOR, OBSERVATION]
+        root_cause:
+          type: string
+        remediation_plan:
+          type: string
+        remediation_owner_id:
+          $ref: '#/components/schemas/UUID'
+        remediation_due_date:
+          $ref: '#/components/schemas/Date'
+        status:
+          type: string
+          enum: [OPEN, IN_PROGRESS, PENDING_VERIFICATION, CLOSED, ACCEPTED_RISK, DISPENSATION_REQUESTED, DISPENSATION_APPROVED, DISPENSATION_REJECTED]
+        compensating_controls:
+          type: string
+        risk_acceptance_justification:
+          type: string
+        dispensation_requested:
+          type: boolean
+        dispensation_requested_at:
+          $ref: '#/components/schemas/DateTime'
+        dispensation_approved:
+          type: boolean
+        dispensation_approved_at:
+          $ref: '#/components/schemas/DateTime'
+        dispensation_expiry_date:
+          $ref: '#/components/schemas/Date'
+        closed_at:
+          $ref: '#/components/schemas/DateTime'
+        closure_evidence:
+          type: array
+          items:
+            type: string
+
+    # ========================================================================
+    # AUDIT SCHEMAS
+    # ========================================================================
+    Audit:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        audit_number:
+          type: string
+        type:
+          type: string
+          enum: [INTERNAL, EXTERNAL, REGULATORY, CERTIFICATION, VENDOR, SPECIAL]
+        scope:
+          type: string
+        framework_ids:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+        auditor_name:
+          type: string
+        auditor_organization:
+          type: string
+        lead_auditor_id:
+          $ref: '#/components/schemas/UUID'
+        planned_start:
+          $ref: '#/components/schemas/Date'
+        planned_end:
+          $ref: '#/components/Date'
+        actual_start:
+          $ref: '#/components/schemas/Date'
+        actual_end:
+          $ref: '#/components/schemas/Date'
+        status:
+          type: string
+          enum: [PLANNED, IN_PROGRESS, FIELDWORK_COMPLETE, REPORT_DRAFT, REPORT_FINAL, CLOSED]
+        report_reference:
+          type: string
+        report_document_id:
+          $ref: '#/components/schemas/UUID'
+        findings_summary:
+          type: object
+        overall_rating:
+          type: string
+
+    AuditFinding:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        audit_id:
+          $ref: '#/components/schemas/UUID'
+        compliance_control_id:
+          $ref: '#/components/schemas/UUID'
+        finding_reference:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        severity:
+          type: string
+          enum: [CRITICAL, HIGH, MEDIUM, LOW, BEST_PRACTICE]
+        recommendation:
+          type: string
+        management_response:
+          type: string
+        target_date:
+          $ref: '#/components/schemas/Date'
+        actual_date:
+          $ref: '#/components/schemas/Date'
+        status:
+          type: string
+          enum: [OPEN, IN_PROGRESS, PENDING_VERIFICATION, CLOSED, ACCEPTED_RISK, DISPENSATION_REQUESTED, DISPENSATION_APPROVED, DISPENSATION_REJECTED]
+        evidence_references:
+          type: array
+          items:
+            type: string
+        assigned_to:
+          $ref: '#/components/schemas/UUID'
+        verified_by:
+          $ref: '#/components/schemas/UUID'
+        verified_at:
+          $ref: '#/components/schemas/DateTime'
+
+    # ========================================================================
+    # REPORT SCHEMAS
+    # ========================================================================
+    ReportTemplate:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        framework_ids:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+        parameters:
+          type: object
+        output_formats:
+          type: array
+          items:
+            type: string
+            enum: [PDF, EXCEL, JSON, CSV, POWERBI]
+        is_system:
+          type: boolean
+
+    ReportGenerationRequest:
+      type: object
+      required: [template_id]
+      properties:
+        template_id:
+          $ref: '#/components/schemas/UUID'
+        parameters:
+          type: object
+        output_format:
+          type: string
+          enum: [PDF, EXCEL, JSON, CSV, POWERBI]
+          default: PDF
+        entity_ids:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+        schedule:
+          type: object
+          properties:
+            frequency:
+              type: string
+              enum: [DAILY, WEEKLY, MONTHLY, QUARTERLY, ANNUAL]
+            timezone:
+              type: string
+            recipients:
+              type: array
+              items:
+                $ref: '#/components/schemas/UUID'
+
+    Report:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        template_id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        status:
+          type: string
+          enum: [PENDING, GENERATING, COMPLETED, FAILED]
+        output_format:
+          type: string
+          enum: [PDF, EXCEL, JSON, CSV, POWERBI]
+        file_path:
+          type: string
+        file_size:
+          type: integer
+        generated_at:
+          $ref: '#/components/schemas/DateTime'
+        expires_at:
+          $ref: '#/components/schemas/DateTime'
+        error_message:
+          type: string
+
+    DashboardWidget:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        dashboard_id:
+          $ref: '#/components/schemas/UUID'
+        widget_type:
+          type: string
+          enum: [METRIC, CHART, TABLE, HEATMAP, TREND, GAUGE, LIST]
+        title:
+          type: string
+        configuration:
+          type: object
+        position:
+          type: object
+          properties:
+            x:
+              type: integer
+            y:
+              type: integer
+            w:
+              type: integer
+            h:
+              type: integer
+        data_source:
+          type: object
+        refresh_interval_seconds:
+          type: integer
+
+    # ========================================================================
+    # WORKFLOW SCHEMAS
+    # ========================================================================
+    WorkflowDefinition:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        steps:
+          type: object
+        roles:
+          type: array
+          items:
+            type: object
+        sla_hours:
+          type: integer
+        is_system:
+          type: boolean
+        is_active:
+          type: boolean
+        version:
+          type: integer
+
+    WorkflowInstance:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        workflow_def_id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        subject_id:
+          $ref: '#/components/schemas/UUID'
+        subject_type:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, IN_PROGRESS, COMPLETED, REJECTED, CANCELLED, ESCALATED]
+        current_step:
+          type: integer
+        context:
+          type: object
+        initiated_by:
+          $ref: '#/components/schemas/UUID'
+        initiated_at:
+          $ref: '#/components/schemas/DateTime'
+        completed_at:
+          $ref: '#/components/schemas/DateTime'
+        cancelled_at:
+          $ref: '#/components/schemas/DateTime'
+        cancellation_reason:
+          type: string
+
+    Task:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        workflow_instance_id:
+          $ref: '#/components/schemas/UUID'
+        step_index:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+        assignee_id:
+          $ref: '#/components/schemas/UUID'
+        role:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, ASSIGNED, IN_PROGRESS, COMPLETED, OVERDUE, CANCELLED, DELEGATED]
+        priority:
+          type: string
+          enum: [LOW, NORMAL, HIGH, URGENT, CRITICAL]
+        due_date:
+          $ref: '#/components/schemas/DateTime'
+        sla_breach_at:
+          $ref: '#/components/schemas/DateTime'
+        started_at:
+          $ref: '#/components/schemas/DateTime'
+        completed_at:
+          $ref: '#/components/schemas/DateTime'
+        completed_by:
+          $ref: '#/components/schemas/UUID'
+        outcome:
+          type: object
+        delegated_to:
+          $ref: '#/components/schemas/UUID'
+        delegated_at:
+          $ref: '#/components/schemas/DateTime'
+        delegation_reason:
+          type: string
+
+    # ========================================================================
+    # DOCUMENT SCHEMAS
+    # ========================================================================
+    Document:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        title:
+          type: string
+        document_type:
+          type: string
+          enum: [POLICY, PROCEDURE, STANDARD, GUIDELINE, EVIDENCE, REPORT, CERTIFICATE, CONTRACT, AGREEMENT, ATTESTATION]
+        classification:
+          type: string
+          enum: [PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, TOP_SECRET]
+        version:
+          type: string
+        content_hash:
+          type: string
+        storage_path:
+          type: string
+        file_size:
+          type: integer
+        mime_type:
+          type: string
+        status:
+          type: string
+          enum: [DRAFT, UNDER_REVIEW, APPROVED, PUBLISHED, SUPERSEDED, ARCHIVED, EXPIRED]
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        applicable_frameworks:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+        effective_date:
+          $ref: '#/components/schemas/Date'
+        expiry_date:
+          $ref: '#/components/schemas/Date'
+        review_frequency_months:
+          type: integer
+        owner_id:
+          $ref: '#/components/schemas/UUID'
+        approved_by:
+          $ref: '#/components/schemas/UUID'
+        approved_at:
+          $ref: '#/components/schemas/DateTime'
+        published_at:
+          $ref: '#/components/schemas/DateTime'
+        last_reviewed_at:
+          $ref: '#/components/schemas/DateTime'
+        next_review_due:
+          $ref: '#/components/schemas/Date'
+        acknowledgement_required:
+          type: boolean
+        acknowledgement_count:
+          type: integer
+
+    # ========================================================================
+    # TRAINING SCHEMAS
+    # ========================================================================
+    TrainingCourse:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        category:
+          type: string
+        target_roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/UUID'
+        duration_hours:
+          type: number
+          format: decimal
+        delivery_method:
+          type: string
+        content_url:
+          type: string
+        certification:
+          type: string
+        validity_months:
+          type: integer
+        passing_score:
+          type: integer
+        is_mandatory:
+          type: boolean
+        is_active:
+          type: boolean
+
+    TrainingRecord:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        course_id:
+          $ref: '#/components/schemas/UUID'
+        status:
+          type: string
+          enum: [NOT_STARTED, IN_PROGRESS, COMPLETED, EXPIRED, OVERDUE, WAIVED]
+        enrollment_date:
+          $ref: '#/components/schemas/DateTime'
+        started_at:
+          $ref: '#/components/schemas/DateTime'
+        completed_at:
+          $ref: '#/components/schemas/DateTime'
+        expiry_date:
+          $ref: '#/components/schemas/Date'
+        score:
+          type: integer
+        certificate_reference:
+          type: string
+        certificate_document_id:
+          $ref: '#/components/schemas/UUID'
+        attempts:
+          type: integer
+        assigned_by:
+          $ref: '#/components/schemas/UUID'
+        waived_by:
+          $ref: '#/components/schemas/UUID'
+        waived_at:
+          $ref: '#/components/schemas/DateTime'
+        waiver_reason:
+          type: string
+
+    # ========================================================================
+    # USER SCHEMAS
+    # ========================================================================
+    User:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        employee_id:
+          type: string
+        email:
+          type: string
+        full_name:
+          type: string
+        phone:
+          type: string
+        department:
+          type: string
+        designation:
+          type: string
+        manager_id:
+          $ref: '#/components/schemas/UUID'
+        status:
+          type: string
+          enum: [ACTIVE, INACTIVE, SUSPENDED, TERMINATED, PENDING_VERIFICATION]
+        mfa_enabled:
+          type: boolean
+        last_login_at:
+          $ref: '#/components/schemas/DateTime'
+        preferences:
+          type: object
+        created_at:
+          $ref: '#/components/schemas/DateTime'
+        updated_at:
+          $ref: '#/components/schemas/DateTime'
+
+    UserRole:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        user_id:
+          $ref: '#/components/schemas/UUID'
+        role_id:
+          $ref: '#/components/schemas/UUID'
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        granted_by:
+          $ref: '#/components/schemas/UUID'
+        granted_at:
+          $ref: '#/components/schemas/DateTime'
+        expires_at:
+          $ref: '#/components/schemas/DateTime'
+        is_active:
+          type: boolean
+
+    Role:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        line_of_defense:
+          type: string
+          enum: [FIRST, SECOND, THIRD]
+        is_system:
+          type: boolean
+
+    Permission:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        resource:
+          type: string
+        action:
+          type: string
+        scope:
+          type: string
+        description:
+          type: string
+
+    # ========================================================================
+    # ENTITY SCHEMAS
+    # ========================================================================
+    Entity:
+      type: object
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        parent_id:
+          $ref: '#/components/schemas/UUID'
+        entity_code:
+          type: string
+        name:
+          type: string
+        short_name:
+          type: string
+        type:
+          type: string
+          enum: [BANK, NBFI, MFSP, PSP, PSO, WLAMA, HOLDING_COMPANY, SUBSIDIARY, BRANCH, REGULATOR]
+        regulator:
+          type: string
+        license_number:
+          type: string
+        contact_email:
+          type: string
+        contact_phone:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        country:
+          type: string
+        timezone:
+          type: string
+        logo_url:
+          type: string
+        settings:
+          type: object
+        is_active:
+          type: boolean
+
+    EntityDashboardSummary:
+      type: object
+      properties:
+        entity_id:
+          $ref: '#/components/schemas/UUID'
+        entity_name:
+          type: string
+        completed_assessments:
+          type: integer
+        active_assessments:
+          type: integer
+        avg_maturity_score:
+          type: number
+          format: decimal
+        total_assets:
+          type: integer
+        critical_assets:
+          type: integer
+        assets_approaching_eol:
+          type: integer
+        open_risks:
+          type: integer
+        high_residual_risks:
+          type: integer
+        overdue_risk_reviews:
+          type: integer
+        active_incidents:
+          type: integer
+        critical_incidents:
+          type: integer
+        sla_breached_incidents:
+          type: integer
+        active_vendors:
+          type: integer
+        overdue_vendor_assessments:
+          type: integer
+        non_compliant_controls:
+          type: integer
+        overdue_control_tests:
+          type: integer
+        overdue_training:
+          type: integer
+
+paths:
+  # ========================================================================
+  # FRAMEWORK ENDPOINTS
+  # ========================================================================
+  /frameworks:
+    get:
+      tags: [Frameworks]
+      summary: List all frameworks
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/SortBy'
+        - $ref: '#/components/parameters/Filter'
+      responses:
+        '200':
+          description: List of frameworks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Framework'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /frameworks/{framework_id}/structure:
+    get:
+      tags: [Frameworks]
+      summary: Get complete framework tree (functions → categories → subcategories)
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: framework_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Framework structure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FrameworkTree'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /frameworks/{framework_id}/controls:
+    get:
+      tags: [Frameworks]
+      summary: List controls for a framework
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: framework_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: chapter
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: List of controls
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Control'
+
+  /control-mappings:
+    get:
+      tags: [Frameworks]
+      summary: Get cross-framework control mappings
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: source_framework
+          in: query
+          schema:
+            type: string
+        - name: target_framework
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Control mappings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+
+  # ========================================================================
+  # ASSESSMENT ENDPOINTS
+  # ========================================================================
+  /assessments:
+    get:
+      tags: [Assessments]
+      summary: List assessments
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: framework_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [DRAFT, IN_PROGRESS, UNDER_REVIEW, APPROVED, PUBLISHED, ARCHIVED]
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [SELF_ASSESSMENT, THIRD_PARTY, REGULATORY, INTERNAL_AUDIT, CONTINUOUS]
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/SortBy'
+      responses:
+        '200':
+          description: List of assessments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Assessment'
+    post:
+      tags: [Assessments]
+      summary: Create new assessment
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssessmentCreate'
+      responses:
+        '201':
+          description: Assessment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assessment'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /assessments/{id}:
+    get:
+      tags: [Assessments]
+      summary: Get assessment with responses
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: include_responses
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Assessment details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assessment'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /assessments/{id}/responses:
+    put:
+      tags: [Assessments]
+      summary: Bulk upsert assessment responses
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssessmentResponseBulk'
+      responses:
+        '200':
+          description: Responses updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  updated:
+                    type: integer
+                  created:
+                    type: integer
+                  errors:
+                    type: array
+                    items:
+                      type: object
+
+  /assessments/{id}/submit:
+    post:
+      tags: [Assessments]
+      summary: Submit assessment for review
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Assessment submitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assessment'
+
+  /assessments/{id}/approve:
+    post:
+      tags: [Assessments]
+      summary: Approve assessment
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                comments:
+                  type: string
+      responses:
+        '200':
+          description: Assessment approved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assessment'
+
+  /assessments/{id}/gaps:
+    get:
+      tags: [Assessments]
+      summary: Get gap analysis for assessment
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [CRITICAL, HIGH, MEDIUM, LOW, INFORMATIONAL]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [OPEN, IN_PROGRESS, PENDING_VERIFICATION, CLOSED, ACCEPTED_RISK, DISPENSATION_REQUESTED, DISPENSATION_APPROVED, DISPENSATION_REJECTED]
+      responses:
+        '200':
+          description: Gap analysis
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  gaps:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Gap'
+                  summary:
+                    type: object
+                    properties:
+                      total:
+                        type: integer
+                      by_severity:
+                        type: object
+                      by_status:
+                        type: object
+
+  /assessments/{id}/maturity-trend:
+    get:
+      tags: [Assessments]
+      summary: Get maturity trend over time
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: periods
+          in: query
+          schema:
+            type: integer
+            default: 8
+      responses:
+        '200':
+          description: Maturity trend data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MaturityTrend'
+
+  /assessments/{id}/export:
+    post:
+      tags: [Assessments]
+      summary: Export assessment report
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                format:
+                  type: string
+                  enum: [PDF, EXCEL, JSON]
+                  default: PDF
+                include_evidence:
+                  type: boolean
+                  default: false
+                include_gaps:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Export file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+
+  # ========================================================================
+  # ASSET ENDPOINTS
+  # ========================================================================
+  /assets:
+    get:
+      tags: [Assets]
+      summary: List assets with filters
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [HARDWARE, SOFTWARE, DATA, FACILITY, PERSONNEL, SERVICE, NETWORK, CLOUD_RESOURCE]
+        - name: classification
+          in: query
+          schema:
+            type: string
+            enum: [PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, TOP_SECRET]
+        - name: criticality
+          in: query
+          schema:
+            type: string
+            enum: [MISSION_CRITICAL, HIGH, MEDIUM, LOW, NON_ESSENTIAL]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PLANNED, PROCURED, DEPLOYED, ACTIVE, MAINTENANCE, DECOMMISSIONED, DISPOSED]
+        - name: owner_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: eol_before
+          in: query
+          schema:
+            $ref: '#/components/schemas/Date'
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/SortBy'
+      responses:
+        '200':
+          description: List of assets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Asset'
+    post:
+      tags: [Assets]
+      summary: Create asset
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetCreate'
+      responses:
+        '201':
+          description: Asset created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+
+  /assets/{id}:
+    get:
+      tags: [Assets]
+      summary: Get asset details
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: include_dependencies
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: include_software
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: include_data
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Asset details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Assets]
+      summary: Update asset
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetCreate'
+      responses:
+        '200':
+          description: Asset updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+    delete:
+      tags: [Assets]
+      summary: Soft delete asset
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '204':
+          description: Asset deleted
+
+  /assets/{id}/dependencies:
+    get:
+      tags: [Assets]
+      summary: Get asset dependency graph
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [UPSTREAM, DOWNSTREAM, BOTH]
+            default: BOTH
+        - name: depth
+          in: query
+          schema:
+            type: integer
+            default: 3
+      responses:
+        '200':
+          description: Dependency graph
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  nodes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Asset'
+                  edges:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AssetDependency'
+
+  /assets/bulk-import:
+    post:
+      tags: [Assets]
+      summary: Bulk import assets from CSV/Excel
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+                dry_run:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Import result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total_rows:
+                    type: integer
+                  created:
+                    type: integer
+                  updated:
+                    type: integer
+                  errors:
+                    type: array
+                    items:
+                      type: object
+
+  /assets/dashboard/summary:
+    get:
+      tags: [Assets]
+      summary: Get asset dashboard summary
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      responses:
+        '200':
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetDashboardSummary'
+
+  # ========================================================================
+  # RISK ENDPOINTS
+  # ========================================================================
+  /risks:
+    get:
+      tags: [Risks]
+      summary: List risks
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: category
+          in: query
+          schema:
+            type: string
+            enum: [STRATEGIC, OPERATIONAL, COMPLIANCE, FINANCIAL, REPUTATIONAL, TECHNOLOGICAL, THIRD_PARTY]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [IDENTIFIED, ASSESSED, TREATMENT_PLANNED, TREATMENT_IN_PROGRESS, MONITORING, CLOSED, ACCEPTED]
+        - name: owner_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: residual_rating
+          in: query
+          schema:
+            type: string
+            enum: [CRITICAL, HIGH, MEDIUM, LOW, NEGLIGIBLE]
+        - name: overdue_reviews
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/SortBy'
+      responses:
+        '200':
+          description: List of risks
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Risk'
+    post:
+      tags: [Risks]
+      summary: Create risk
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskCreate'
+      responses:
+        '201':
+          description: Risk created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Risk'
+
+  /risks/{id}:
+    get:
+      tags: [Risks]
+      summary: Get risk with treatments
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Risk details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Risk'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Risks]
+      summary: Update risk
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskCreate'
+      responses:
+        '200':
+          description: Risk updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Risk'
+
+  /risks/{id}/treatments:
+    post:
+      tags: [Risks]
+      summary: Add risk treatment
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskTreatment'
+      responses:
+        '201':
+          description: Treatment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskTreatment'
+
+  /risks/heatmap:
+    get:
+      tags: [Risks]
+      summary: Get risk heatmap (inherent vs residual)
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      responses:
+        '200':
+          description: Risk heatmap data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RiskHeatmap'
+
+  /risk-appetite/current:
+    get:
+      tags: [Risks]
+      summary: Get current risk appetite statement
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      responses:
+        '200':
+          description: Current risk appetite
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskAppetite'
+
+  /kris:
+    get:
+      tags: [Risks]
+      summary: List KRIs
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: risk_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [GREEN, YELLOW, RED, UNKNOWN]
+        - name: overdue
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: KRI list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/KRI'
+
+  /risk-scenarios:
+    get:
+      tags: [Risks]
+      summary: List risk scenarios
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: is_active
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Risk scenarios
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RiskScenario'
+    post:
+      tags: [Risks]
+      summary: Create risk scenario
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskScenario'
+      responses:
+        '201':
+          description: Scenario created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskScenario'
+
+  # ========================================================================
+  # INCIDENT ENDPOINTS
+  # ========================================================================
+  /incidents:
+    get:
+      tags: [Incidents]
+      summary: List incidents
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [NEW, TRIAGED, INVESTIGATING, CONTAINED, ERADICATED, RECOVERING, RESOLVED, CLOSED, FALSE_POSITIVE]
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        - name: assignee_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: date_from
+          in: query
+          schema:
+            $ref: '#/components/schemas/DateTime'
+        - name: date_to
+          in: query
+          schema:
+            $ref: '#/components/schemas/DateTime'
+        - name: sla_breached
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+        - $ref: '#/components/parameters/SortBy'
+      responses:
+        '200':
+          description: List of incidents
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Incident'
+    post:
+      tags: [Incidents]
+      summary: Create incident
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentCreate'
+      responses:
+        '201':
+          description: Incident created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+
+  /incidents/{id}:
+    get:
+      tags: [Incidents]
+      summary: Get incident with timeline
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: include_timeline
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: include_communications
+          in: query
+          schema:
+            type: boolean
+            default: true
+        - name: include_evidence
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Incident details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Incidents]
+      summary: Update incident
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Incident'
+      responses:
+        '200':
+          description: Incident updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+
+  /incidents/{id}/timeline:
+    post:
+      tags: [Incidents]
+      summary: Add timeline event
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentTimelineEvent'
+      responses:
+        '201':
+          description: Timeline event added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentTimelineEvent'
+
+  /incidents/{id}/communications:
+    post:
+      tags: [Incidents]
+      summary: Send incident communication
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IncidentCommunication'
+      responses:
+        '201':
+          description: Communication sent
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IncidentCommunication'
+
+  /incidents/{id}/contain:
+    post:
+      tags: [Incidents]
+      summary: Mark incident as contained
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                containment_actions:
+                  type: string
+                evidence_references:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Incident contained
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+
+  /incidents/{id}/resolve:
+    post:
+      tags: [Incidents]
+      summary: Mark incident as resolved
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                root_cause:
+                  type: string
+                lessons_learned:
+                  type: string
+                evidence_references:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Incident resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+
+  /incidents/{id}/pir:
+    post:
+      tags: [Incidents]
+      summary: Create post-incident review
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PostIncidentReview'
+      responses:
+        '201':
+          description: PIR created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PostIncidentReview'
+
+  /incidents/{id}/evidence:
+    get:
+      tags: [Incidents]
+      summary: Get incident evidence chain of custody
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Evidence list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+
+  /playbooks:
+    get:
+      tags: [Incidents]
+      summary: List incident playbooks
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: is_active
+          in: query
+          schema:
+            type: boolean
+            default: true
+      responses:
+        '200':
+          description: Playbooks list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/IncidentPlaybook'
+
+  /playbooks/{id}/execute:
+    post:
+      tags: [Incidents]
+      summary: Execute playbook for incident
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                incident_id:
+                  $ref: '#/components/schemas/UUID'
+                auto_assign:
+                  type: boolean
+                  default: true
+      responses:
+        '200':
+          description: Playbook execution started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workflow_instance_id:
+                    $ref: '#/components/schemas/UUID'
+                  tasks_created:
+                    type: integer
+
+  /cirt-members:
+    get:
+      tags: [Incidents]
+      summary: List CIRT members
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      responses:
+        '200':
+          description: CIRT members
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CIRTMember'
+
+  # ========================================================================
+  # VENDOR ENDPOINTS
+  # ========================================================================
+  /vendors:
+    get:
+      tags: [Vendors]
+      summary: List vendors
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: tier
+          in: query
+          schema:
+            type: string
+            enum: [CRITICAL, HIGH, MEDIUM, LOW]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PROSPECT, ONBOARDING, ACTIVE, SUSPENDED, OFFBOARDING, TERMINATED, ARCHIVED]
+        - name: overdue_assessment
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Vendor list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Vendor'
+    post:
+      tags: [Vendors]
+      summary: Create vendor
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VendorCreate'
+      responses:
+        '201':
+          description: Vendor created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+
+  /vendors/{id}:
+    get:
+      tags: [Vendors]
+      summary: Get vendor details
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Vendor details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Vendor'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /vendors/{id}/assessments:
+    get:
+      tags: [Vendors]
+      summary: List vendor assessments
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Vendor assessments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VendorAssessment'
+
+  /vendors/{id}/slas:
+    get:
+      tags: [Vendors]
+      summary: List vendor SLAs
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Vendor SLAs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/VendorSLA'
+
+  /vendor-questionnaires:
+    get:
+      tags: [Vendors]
+      summary: List assessment questionnaires
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: is_template
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Questionnaires
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+
+  /vendor-assessments:
+    post:
+      tags: [Vendors]
+      summary: Initiate vendor assessment
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vendor_id, questionnaire_id]
+              properties:
+                vendor_id:
+                  $ref: '#/components/schemas/UUID'
+                questionnaire_id:
+                  $ref: '#/components/schemas/UUID'
+                assessor_id:
+                  $ref: '#/components/schemas/UUID'
+      responses:
+        '201':
+          description: Assessment initiated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VendorAssessment'
+
+  # ========================================================================
+  # COMPLIANCE ENDPOINTS
+  # ========================================================================
+  /compliance-controls:
+    get:
+      tags: [Compliance]
+      summary: List compliance controls
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: framework_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [COMPLIANT, PARTIAL, NON_COMPLIANT, NOT_APPLICABLE, NOT_ASSESSED]
+        - name: chapter
+          in: query
+          schema:
+            type: string
+        - name: owner_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: overdue_test
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Compliance controls
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ComplianceControl'
+
+  /non-compliances:
+    get:
+      tags: [Compliance]
+      summary: List non-compliances
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [CRITICAL, MAJOR, MINOR, OBSERVATION]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [OPEN, IN_PROGRESS, PENDING_VERIFICATION, CLOSED, ACCEPTED_RISK, DISPENSATION_REQUESTED, DISPENSATION_APPROVED, DISPENSATION_REJECTED]
+        - name: owner_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Non-compliances
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/NonCompliance'
+
+  # ========================================================================
+  # AUDIT ENDPOINTS
+  # ========================================================================
+  /audits:
+    get:
+      tags: [Audits]
+      summary: List audits
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [INTERNAL, EXTERNAL, REGULATORY, CERTIFICATION, VENDOR, SPECIAL]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PLANNED, IN_PROGRESS, FIELDWORK_COMPLETE, REPORT_DRAFT, REPORT_FINAL, CLOSED]
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Audits list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Audit'
+    post:
+      tags: [Audits]
+      summary: Create audit
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Audit'
+      responses:
+        '201':
+          description: Audit created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Audit'
+
+  /audits/{id}/findings:
+    get:
+      tags: [Audits]
+      summary: List audit findings
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Audit findings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AuditFinding'
+
+  # ========================================================================
+  # REPORT ENDPOINTS
+  # ========================================================================
+  /reports/templates:
+    get:
+      tags: [Reports]
+      summary: List report templates
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: category
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Report templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReportTemplate'
+
+  /reports/generate:
+    post:
+      tags: [Reports]
+      summary: Generate report
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportGenerationRequest'
+      responses:
+        '202':
+          description: Report generation started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+
+  /reports/{id}/status:
+    get:
+      tags: [Reports]
+      summary: Check report generation status
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Report status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+
+  /reports/{id}/download:
+    get:
+      tags: [Reports]
+      summary: Download generated report
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Report file
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+
+  /dashboards/{dashboard_id}/data:
+    get:
+      tags: [Reports]
+      summary: Get dashboard widget data
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: dashboard_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Dashboard data
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: object
+
+  /dashboards:
+    post:
+      tags: [Reports]
+      summary: Create custom dashboard
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                widgets:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/DashboardWidget'
+      responses:
+        '201':
+          description: Dashboard created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    $ref: '#/components/schemas/UUID'
+
+  # ========================================================================
+  # WORKFLOW ENDPOINTS
+  # ========================================================================
+  /workflows/definitions:
+    get:
+      tags: [Workflows]
+      summary: List workflow definitions
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: category
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Workflow definitions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WorkflowDefinition'
+
+  /workflows/instances:
+    get:
+      tags: [Workflows]
+      summary: List workflow instances
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: workflow_def_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: subject_type
+          in: query
+          schema:
+            type: string
+        - name: subject_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, IN_PROGRESS, COMPLETED, REJECTED, CANCELLED, ESCALATED]
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Workflow instances
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WorkflowInstance'
+
+  /tasks:
+    get:
+      tags: [Workflows]
+      summary: List tasks (my tasks or all)
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: assignee_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [PENDING, ASSIGNED, IN_PROGRESS, COMPLETED, OVERDUE, CANCELLED, DELEGATED]
+        - name: overdue
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Task list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Task'
+
+  /tasks/{id}/complete:
+    post:
+      tags: [Workflows]
+      summary: Complete task
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                outcome:
+                  type: object
+      responses:
+        '200':
+          description: Task completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+
+  /tasks/{id}/delegate:
+    post:
+      tags: [Workflows]
+      summary: Delegate task
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delegated_to, reason]
+              properties:
+                delegated_to:
+                  $ref: '#/components/schemas/UUID'
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Task delegated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+
+  # ========================================================================
+  # DOCUMENT ENDPOINTS
+  # ========================================================================
+  /documents:
+    get:
+      tags: [Documents]
+      summary: List documents
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: document_type
+          in: query
+          schema:
+            type: string
+            enum: [POLICY, PROCEDURE, STANDARD, GUIDELINE, EVIDENCE, REPORT, CERTIFICATE, CONTRACT, AGREEMENT, ATTESTATION]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [DRAFT, UNDER_REVIEW, APPROVED, PUBLISHED, SUPERSEDED, ARCHIVED, EXPIRED]
+        - name: owner_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: expiring_soon
+          in: query
+          schema:
+            type: boolean
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Documents
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Document'
+
+  /documents/{id}/acknowledge:
+    post:
+      tags: [Documents]
+      summary: Acknowledge document
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Document acknowledged
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  acknowledged_at:
+                    $ref: '#/components/schemas/DateTime'
+
+  # ========================================================================
+  # TRAINING ENDPOINTS
+  # ========================================================================
+  /training/courses:
+    get:
+      tags: [Training]
+      summary: List training courses
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: is_mandatory
+          in: query
+          schema:
+            type: boolean
+        - name: category
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Training courses
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TrainingCourse'
+
+  /training/records:
+    get:
+      tags: [Training]
+      summary: List training records
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: user_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: course_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [NOT_STARTED, IN_PROGRESS, COMPLETED, EXPIRED, OVERDUE, WAIVED]
+        - name: overdue
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Training records
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TrainingRecord'
+
+  # ========================================================================
+  # USER ENDPOINTS
+  # ========================================================================
+  /users:
+    get:
+      tags: [Users]
+      summary: List users
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ACTIVE, INACTIVE, SUSPENDED, TERMINATED, PENDING_VERIFICATION]
+        - name: department
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageCursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: Users list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResponse'
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+    post:
+      tags: [Users]
+      summary: Create user
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, full_name]
+              properties:
+                email:
+                  type: string
+                  format: email
+                full_name:
+                  type: string
+                employee_id:
+                  type: string
+                phone:
+                  type: string
+                department:
+                  type: string
+                designation:
+                  type: string
+                manager_id:
+                  $ref: '#/components/schemas/UUID'
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+
+  /users/{id}/roles:
+    get:
+      tags: [Users]
+      summary: Get user roles
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: User roles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserRole'
+    post:
+      tags: [Users]
+      summary: Assign role to user
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role_id]
+              properties:
+                role_id:
+                  $ref: '#/components/schemas/UUID'
+                expires_at:
+                  $ref: '#/components/schemas/DateTime'
+      responses:
+        '201':
+          description: Role assigned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserRole'
+
+  /roles:
+    get:
+      tags: [Users]
+      summary: List roles
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      responses:
+        '200':
+          description: Roles list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Role'
+
+  /permissions:
+    get:
+      tags: [Users]
+      summary: List permissions
+      parameters:
+        - $ref: '#/components/parameters/EntityIdHeader'
+      responses:
+        '200':
+          description: Permissions list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Permission'
+
+  # ========================================================================
+  # ENTITY ENDPOINTS
+  # ========================================================================
+  /entities:
+    get:
+      tags: [Users]
+      summary: List entities (for regulators/holding companies)
+      parameters:
+        - name: parent_id
+          in: query
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [BANK, NBFI, MFSP, PSP, PSO, WLAMA, HOLDING_COMPANY, SUBSIDIARY, BRANCH, REGULATOR]
+      responses:
+        '200':
+          description: Entities list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Entity'
+
+  /entities/{id}/dashboard:
+    get:
+      tags: [Users]
+      summary: Get entity dashboard summary
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/UUID'
+      responses:
+        '200':
+          description: Entity dashboard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityDashboardSummary'
+
+  # ========================================================================
+  # SYSTEM ENDPOINTS
+  # ========================================================================
+  /health:
+    get:
+      tags: [System]
+      summary: Health check
+      responses:
+        '200':
+          description: Health status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [healthy, degraded, unhealthy]
+                  version:
+                    type: string
+                  timestamp:
+                    $ref: '#/components/schemas/DateTime'
+                  checks:
+                    type: object
+
+  /version:
+    get:
+      tags: [System]
+      summary: Get API version
+      responses:
+        '200':
+          description: Version info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version:
+                    type: string
+                  build_date:
+                    type: string
+                  git_commit:
+                    type: string
+
+responses:
+  Unauthorized:
+    description: Unauthorized
+    content:
+      application/json:
+        schema:
+          $ref: '#/components/schemas/ErrorResponse'
+  Forbidden:
+    description: Forbidden
+    content:
+      application/json:
+        schema:
+          $ref: '#/components/schemas/ErrorResponse'
+  NotFound:
+    description: Not Found
+    content:
+      application/json:
+        schema:
+          $ref: '#/components/schemas/ErrorResponse'
+  BadRequest:
+    description: Bad Request
+    content:
+      application/json:
+        schema:
+          $ref: '#/components/schemas/ErrorResponse'
